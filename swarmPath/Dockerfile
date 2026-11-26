@@ -1,7 +1,7 @@
 ARG BUILD_FROM
 FROM ${BUILD_FROM}
 
-RUN apk add --no-cache bash curl openvpn openssl iproute2 jq python3
+RUN apk add --no-cache bash curl openvpn openssl iproute2 jq python3 socat
 
 WORKDIR /app
 COPY run.sh /app/run.sh

@@ -2,6 +2,21 @@
 
 Add-on Home Assistant per il gateway microBees.
 
+## Rinnovo del certificato VPN
+
+All'avvio l'add-on richiede il profilo OpenVPN (fino a 10 tentativi, a 5 minuti di distanza); se non lo ottiene si
+ferma. Durante il funzionamento richiede un nuovo profilo in due casi:
+
+- **Certificati**: ogni 6 ore controlla ogni certificato nei blocchi `<cert>` e `<ca>` del profilo, compresi gli
+  intermedi della catena. Rinnova se uno è scaduto, scade prima del controllo successivo o non è leggibile.
+- **Collegamento**: ogni 5 minuti chiede a OpenVPN lo stato del tunnel tramite l'interfaccia di gestione su socket Unix
+  locale (non raggiungibile dalla rete). Se il tunnel non risulta collegato per 30 minuti di fila, rinnova anche con
+  certificati validi (es. certificato revocato o CA del server cambiata).
+
+Il rinnovo ferma la VPN, rifà gli stessi 10 tentativi e la riavvia. Il profilo su disco viene sostituito solo se ne
+arriva uno nuovo: se i tentativi falliscono, la VPN riparte con il profilo attuale e si riprova al controllo
+successivo. Se il tunnel continua a non collegarsi, viene richiesto un nuovo profilo ogni 30 minuti circa.
+
 ## API PoC locale per Home Assistant
 
 La prova API è disabilitata per impostazione predefinita (api_enabled false). Usa il SUPERVISOR_TOKEN fornito al container dal Supervisor e parla solo con http://supervisor/core/api. Non crea token HA per l'utente. L'API HTTP della PoC non ha autenticazione applicativa ed è protetta da allowlist IP sorgente: è destinata esclusivamente alla LAN di test, non all'esposizione Internet.

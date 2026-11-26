@@ -1,5 +1,5 @@
 name: "swarmPath"
-version: "1.2.1"
+version: "1.3.0"
 slug: "swarmpath"
 description: "Connette il dispositivo microBees a swarmPath e offre un'API locale opzionale per la prova Home Assistant."
 arch:
