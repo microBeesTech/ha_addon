@@ -92,9 +92,12 @@ post_cert_request() {
 EOF
 )
 
-    RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
+    local RESPONSE BODY STATUS
+    if ! RESPONSE=$(curl -sS --connect-timeout 10 --max-time 150 -w "\n%{http_code}" -X POST \
         -H "Content-Type: application/json" \
-        -d "$DATA" "$API_URL")
+        -d "$DATA" "$API_URL"); then
+        return 1
+    fi
 
     BODY=$(echo "$RESPONSE" | head -n -1)
     STATUS=$(echo "$RESPONSE" | tail -n 1)
@@ -103,13 +106,11 @@ EOF
 
     case "$STATUS" in
         200)
-            echo "$BODY" | grep -q "<ca>"
-            if [ $? -eq 0 ]; then
-                echo "$BODY" > "$OVPN_FILE"
+            if save_profile "$BODY"; then
                 echo -e "${GREEN}Config ricevuta${RESET}"
                 return 0
             else
-                echo -e "${YELLOW}200 ricevuto ma qualcosa è andato storto${RESET}"
+                echo -e "${YELLOW}Profilo ricevuto non valido per la chiave VPN locale.${RESET}"
                 return 1
             fi
             ;;
@@ -146,7 +147,7 @@ start_vpn() {
     # >/dev/null 2>&1 = niente output a console
     # In background (non piu' exec) per poter controllare periodicamente certificati e collegamento.
     rm -f "$MGMT_SOCK"
-    openvpn --config "$OVPN_FILE" --verb 0 --management "$MGMT_SOCK" unix >/dev/null 2>&1 &
+    openvpn --config "$OVPN_FILE" --key "$KEY_FILE" --verb 0 --management "$MGMT_SOCK" unix >/dev/null 2>&1 &
     OVPN_PID=$!
 }
 
@@ -177,7 +178,27 @@ extract_block() {
         $0 ~ "<\\/" tag ">" { inside=0 }
         inside { print }
         $0 ~ "<" tag ">" { inside=1 }
-    ' "$OVPN_FILE"
+    ' "${2:-$OVPN_FILE}"
+}
+
+save_profile() {
+    local CANDIDATE CERT_PUBLIC_KEY LOCAL_PUBLIC_KEY
+    CANDIDATE=$(mktemp "$OVPN_FILE.XXXXXX") || return 1
+    if printf '%s\n' "$1" > "$CANDIDATE" &&
+        ! grep -Eiq '^[[:space:]]*(<key>|(--)?key[[:space:]])' "$CANDIDATE" &&
+        [ -n "$(extract_block ca "$CANDIDATE")" ] &&
+        grep -qx '</ca>' "$CANDIDATE" &&
+        grep -qx '</cert>' "$CANDIDATE" &&
+        [ -n "$(extract_block tls-crypt-v2 "$CANDIDATE")" ] &&
+        grep -qx '</tls-crypt-v2>' "$CANDIDATE" &&
+        CERT_PUBLIC_KEY=$(extract_block cert "$CANDIDATE" | openssl x509 -noout -pubkey) &&
+        LOCAL_PUBLIC_KEY=$(openssl pkey -in "$KEY_FILE" -pubout) &&
+        [ "$CERT_PUBLIC_KEY" = "$LOCAL_PUBLIC_KEY" ] &&
+        mv -f "$CANDIDATE" "$OVPN_FILE"; then
+        return 0
+    fi
+    rm -f "$CANDIDATE"
+    return 1
 }
 
 # Ritorna 0 se un certificato del profilo (cert o ca) e' scaduto, scade prima del
